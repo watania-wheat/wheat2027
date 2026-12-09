@@ -2186,7 +2186,7 @@ function openModal(pivot) {
         <div class="section-title">${LANG==='ar'?'① التجهيز — عمليات ما قبل الزراعة':'① Preparation — pre-planting operations'}</div>
         <div class="planting-date-box prep-date-box">
             <label>${LANG==='ar'?'تاريخ بداية التجهيز':'Preparation start date'}</label>
-            <input type="date" id="prepDateInput" value="${t.prepDate || ''}">
+            <input type="date" dir="ltr" id="prepDateInput" value="${t.prepDate || ''}">
             <button onclick="setPrepDate()">${LANG==='ar'?'حفظ وتوليد عمليات التجهيز':'Save & generate prep operations'}</button>
             ${t.prepDate ? `<span style="color:#7A5A00;font-weight:700;">${LANG==='ar'?'يوم التجهيز':'Prep day'}: ${daysBetween(t.prepDate, new Date().toISOString().slice(0,10))+1} / ${PREP_SPAN}</span>` : ''}
         </div>
@@ -2195,7 +2195,7 @@ function openModal(pivot) {
         <div class="section-title">${LANG==='ar'?'② الزراعة — عمليات ما بعد الزراعة (تسميد · وقاية · ري)':'② Planting — post-planting operations (fertilization · protection · irrigation)'}</div>
         <div class="planting-date-box">
             <label>${LANG==='ar'?'تاريخ الزراعة':'Planting date'}</label>
-            <input type="date" id="plantingDateInput" value="${t.plantingDate || ''}">
+            <input type="date" dir="ltr" id="plantingDateInput" value="${t.plantingDate || ''}">
             <button onclick="setPlantingDate()">${LANG==='ar'?'حفظ وتوليد الجدول':'Save & generate schedule'}</button>
             ${t.plantingDate ? `<span style="color:#1B4332;font-weight:700;">${L('age')}: ${daysBetween(t.plantingDate, new Date().toISOString().slice(0,10))} ${L('day')}</span>` : ''}
             ${!t.plantingDate && t.prepDate ? `<span style="color:#1B4332;font-weight:600;font-size:0.85rem;">${LANG==='ar'?'المتوقع بعد اكتمال التجهيز':'Expected after prep'}: ${fmtDate(addDays(t.prepDate, PREP_SPAN))}</span>` : ''}
@@ -2228,7 +2228,7 @@ function openModal(pivot) {
             })()}
             <div class="tech-item">
                 <label>${LANG==='ar'?'تاريخ القياس':'Measured on'}</label>
-                <input type="date" id="measureDateInput" value="${t.measureDate || ''}">
+                <input type="date" dir="ltr" id="measureDateInput" value="${t.measureDate || ''}">
             </div>
 
             <div style="width:100%;font-weight:700;color:var(--wtn-text);font-size:0.88rem;margin-top:14px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px dashed var(--wtn-border);">القراءات الأولية (بداية الموسم)</div>
@@ -2276,7 +2276,7 @@ function openModal(pivot) {
             </div>
             <div class="tech-item">
                 <label>${LANG==='ar'?'تاريخ ري التجهيز':'Prep irrigation date'}</label>
-                <input type="date" id="prepIrrDateInput" value="${t.prepIrrDate || ''}">
+                <input type="date" dir="ltr" id="prepIrrDateInput" value="${t.prepIrrDate || ''}">
             </div>
 
             <button onclick="saveTechSpecs()" style="background:var(--wtn-green);color:white;border:none;padding:11px 24px;border-radius:8px;cursor:pointer;font-family:inherit;font-weight:700;margin-top:10px;letter-spacing:0.3px;">
@@ -2628,7 +2628,7 @@ function renderExperiment() {
         html += `<div class="exp-measurements">
             <h5>📏 ${LANG==='ar'?'القياسات الدورية':'Periodic measurements'} (${exp.measurements.length})</h5>
             <div class="meas-add">
-                <input type="date" id="measDate" value="${new Date().toISOString().slice(0,10)}" title="${LANG==='ar'?'التاريخ':'Date'}">
+                <input type="date" dir="ltr" id="measDate" value="${new Date().toISOString().slice(0,10)}" title="${LANG==='ar'?'التاريخ':'Date'}">
                 <input type="number" id="measHeight" placeholder="${LANG==='ar'?'ارتفاع (سم)':'Height (cm)'}" min="0" max="200" step="0.1">
                 <input type="number" id="measTiller" placeholder="${LANG==='ar'?'تفريع (عدد)':'Tillers'}" min="0" max="20">
                 <select id="measDensity" title="${LANG==='ar'?'الكثافة':'Density'}">
@@ -2757,7 +2757,7 @@ function _opRow(op, num, t, target, dayText, today) {
             <td style="font-size:0.75rem;">${op.rate || '—'}</td>
             <td style="font-size:0.75rem;">${dayText}</td>
             <td style="font-size:0.76rem;">${fmtDate(target)}</td>
-            <td><input type="date" value="${actual}" onchange="setOpDate('${op.id}', this.value)"></td>
+            <td><input type="date" dir="ltr" value="${actual}" onchange="setOpDate('${op.id}', this.value)"></td>
             <td>${irrLink}</td>
             <td><button class="op-status-btn ${status==='done'?'done':''}" onclick="toggleOpStatus('${op.id}')">${status==='done' ? L('doneDate') : L('notYet')}</button></td>
         </tr>`;
@@ -5522,8 +5522,8 @@ function renderArchive() {
             </div>
             <div class="field"><label>المحور المرجعي</label><input type="text" id="arcRef" placeholder="A15"></div>
             <div class="field"><label>الصنف</label><input type="text" id="arcVariety" placeholder="يكر / سماح / فرات"></div>
-            <div class="field"><label>تاريخ الزراعة</label><input type="date" id="arcPlantDate"></div>
-            <div class="field"><label>تاريخ الحصاد</label><input type="date" id="arcHarvestDate"></div>
+            <div class="field"><label>تاريخ الزراعة</label><input type="date" dir="ltr" id="arcPlantDate"></div>
+            <div class="field"><label>تاريخ الحصاد</label><input type="date" dir="ltr" id="arcHarvestDate"></div>
             <div class="field"><label>المساحة (هـ)</label><input type="number" id="arcArea" step="0.1"></div>
             <div class="field"><label>إنتاجية التجربة (ط/هـ)</label><input type="number" id="arcYield" step="0.01"></div>
             <div class="field"><label>إنتاجية المرجع (ط/هـ)</label><input type="number" id="arcRefYield" step="0.01"></div>
