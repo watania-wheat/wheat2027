@@ -759,6 +759,10 @@ input[type="date"]::-webkit-datetime-edit-day-field,
 input[type="date"]::-webkit-datetime-edit-month-field,
 input[type="date"]::-webkit-datetime-edit-year-field,
 input[type="date"]::-webkit-datetime-edit-text{-webkit-locale:'en-US' !important;direction:ltr !important}
+.dwrap{position:relative;display:inline-block;vertical-align:middle}
+.dwrap .dtxt{display:inline-block;min-width:112px;padding:5px 8px;border:1px solid #CED4DA;border-radius:8px;background:#fff;direction:ltr;unicode-bidi:isolate;text-align:center;font-family:inherit;font-size:0.85rem;color:var(--wtn-text,#222);box-sizing:border-box}
+.dwrap .dtxt.empty{color:#AAA}
+.dwrap input[type="date"]{position:absolute !important;inset:0;width:100% !important;height:100% !important;opacity:0;margin:0;padding:0;cursor:pointer}
 /* Hide native placeholder on empty date inputs - show custom one instead */
 input[type="date"]:not(.has-value){color:transparent}
 input[type="date"]:not(.has-value):focus{color:inherit}
@@ -6304,12 +6308,31 @@ function fixDateInputs() {
             el._hasValListener = true;
             el.addEventListener('change', () => {
                 if (el.value) el.classList.add('has-value'); else el.classList.remove('has-value');
+                _dateTxt(el);
             });
             el.addEventListener('input', () => {
                 if (el.value) el.classList.add('has-value'); else el.classList.remove('has-value');
+                _dateTxt(el);
             });
         }
+        // iOS ignores the CSS above and mirrors the native date text in RTL pages.
+        // Show the value as plain dd/mm/yyyy text on top; the (invisible) native input still opens the picker.
+        if (!el._dwrapped && el.parentNode) {
+            el._dwrapped = true;
+            const w = document.createElement('span'); w.className = 'dwrap';
+            const s = document.createElement('span'); s.className = 'dtxt';
+            el.parentNode.insertBefore(w, el); w.appendChild(s); w.appendChild(el);
+            el._dtxt = s;
+        }
+        _dateTxt(el);
     });
+}
+function _dateTxt(el) {
+    if (!el._dtxt) return;
+    const m = (el.value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const txt = m ? `${m[3]}/${m[2]}/${m[1]}` : 'dd/mm/yyyy';
+    if (el._dtxt.textContent !== txt) el._dtxt.textContent = txt;   // only touch the DOM when it changed (avoids observer loop)
+    el._dtxt.classList.toggle('empty', !m);
 }
 try {
     fixDateInputs();
