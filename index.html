@@ -1816,6 +1816,14 @@ function renderTable() {
         if (expOnly) { const t = TRACKING[r.pivot]; if (!t?.experiment?.isExperiment) return false; }
         return true;
     });
+    // Planted pivots first, ordered by planting date (earliest at top); the rest keep their original order
+    filtered.sort((a, b) => {
+        const da = TRACKING[a.pivot]?.plantingDate || '', db = TRACKING[b.pivot]?.plantingDate || '';
+        if (da && db) return da.localeCompare(db);
+        if (da) return -1;
+        if (db) return 1;
+        return 0;
+    });
     
     const rc = document.getElementById('resultCount');
     if (rc) rc.textContent = `${filtered.length} ${LANG==='ar'?'محور':'pivots'}`;
