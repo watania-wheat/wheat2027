@@ -1242,6 +1242,9 @@ const SUPERVISORS = {
 
 // ═══ Cloud sync state (Google Apps Script bridge) ═══
 const SYNC_URL_KEY = 'wheat2027_sync_url';
+// Built-in Drive sync link (Google Apps Script Web App) — every device syncs automatically, including viewers.
+const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbw0Kn0HTHHtiaW2W02jIV_x8Q9J1gIDCEIdU0ByQUN9s09-diHaWi8Iw2Iz8l3aArpL6A/exec';
+const DEFAULT_SYNC_TOKEN = '';
 const SYNC_TOKEN_KEY = 'wheat2027_sync_token';
 const SYNC_LAST_PULL_KEY = 'wheat2027_sync_last_pull';
 const SYNC = {
@@ -1359,15 +1362,15 @@ function saveEngineers() {
 // ═══ CLOUD SYNC ENGINE — Google Apps Script bridge ═══
 function syncInit() {
     try {
-        SYNC.url = localStorage.getItem(SYNC_URL_KEY) || null;
-        SYNC.token = localStorage.getItem(SYNC_TOKEN_KEY) || null;
+        SYNC.url = localStorage.getItem(SYNC_URL_KEY) || (DEFAULT_SYNC_URL && !DEFAULT_SYNC_URL.startsWith('__') ? DEFAULT_SYNC_URL : null);
+        SYNC.token = localStorage.getItem(SYNC_TOKEN_KEY) || DEFAULT_SYNC_TOKEN || null;
         SYNC.lastPullAt = localStorage.getItem(SYNC_LAST_PULL_KEY) || null;
     } catch(e){}
     SYNC.enabled = !!SYNC.url;
     syncUpdateIndicator();
     if (SYNC.enabled) {
-        // Initial pull on load, then start polling
-        syncPull(true).then(() => syncStartPolling());
+        // Initial pull on load, then push local edits (editors only), then start polling
+        syncPull(true).then(() => { if (!isViewer()) syncSchedulePush('startup'); syncStartPolling(); });
         // Pull on tab focus (user returns from another device)
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && SYNC.enabled) syncPull(false);
