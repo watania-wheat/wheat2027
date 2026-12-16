@@ -1440,7 +1440,7 @@ function syncUpdateIndicator() {
 
 function syncPayloadLocal() {
     return {
-        tracking: TRACKING,
+        tracking: Object.assign({}, TRACKING, { [ARCHIVE_SYNC_KEY]: archiveSyncRecord() }),
         assignments: ASSIGNMENTS,
         engineers: ENGINEERS,
         faults: FIELD_FAULTS,
@@ -1455,7 +1455,9 @@ function syncMergeRemote(remote) {
     let changed = false;
     // Tracking: per-pivot merge by `updated` timestamp
     if (remote.tracking && typeof remote.tracking === 'object') {
+        if (remote.tracking[ARCHIVE_SYNC_KEY]) { try { archiveMergeRemote(remote.tracking[ARCHIVE_SYNC_KEY]); } catch(e){} }
         Object.keys(remote.tracking).forEach(p => {
+            if (p === ARCHIVE_SYNC_KEY) return;
             const r = remote.tracking[p];
             const l = TRACKING[p];
             if (!l) { TRACKING[p] = r; changed = true; return; }
@@ -5489,9 +5491,66 @@ function drawWeather(data) {
 
 // ═══ TRIALS ARCHIVE ═══
 const ARCHIVE_KEY = 'wheat2027_v4_archive';
+const ARCHIVE_DEL_KEY = 'wheat2027_v4_archive_deleted';
+const ARCHIVE_TS_KEY = 'wheat2027_v4_archive_ts';
+const ARCHIVE_SYNC_KEY = '__trials_archive__';   // rides inside sync "tracking" (server merges it by .updated) — no Apps Script redeploy needed
 let TRIAL_ARCHIVE = [];
-function loadArchive() { try { TRIAL_ARCHIVE = JSON.parse(localStorage.getItem(ARCHIVE_KEY)||'[]'); } catch(e){ TRIAL_ARCHIVE = []; } }
-function saveArchive() { try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(TRIAL_ARCHIVE)); } catch(e){} }
+let ARCHIVE_DELETED = [];
+let ARCHIVE_UPDATED = '';
+// Trials pre-loaded into the archive for everyone (added only if not already present or deleted)
+const ARCHIVE_SEED = [{"season": "2024/2025", "pivot": "N6", "type": "irr", "refPivot": "متوسط المحور", "variety": "", "plantDate": "", "harvestDate": "2025-06-05", "area": "32.8", "yield": "6.54", "refYield": "7.12", "treatment": "تجربة إنتاجية الأبراج: حُصد إنتاج كل برج لوحده ووُزن بأحماله (الأبراج من 5 إلى الأخير)، وإنتاج الأبراج الداخلية غير الموزونة محسوب من إجمالي المحور. مساحة كل برج = حلقته مضروبة بمساحة المحور الرسمية. | برج 7: 56,950 كجم / 8.7 هـ = 6.54 ط/هـ؛ برج 6: 56,140 كجم / 7.36 هـ = 7.62 ط/هـ؛ برج 5: 46,350 كجم / 6.02 هـ = 7.69 ط/هـ؛ الأبراج 1-4 (محسوبة): 74,170 كجم / 10.71 هـ = 6.93 ط/هـ", "result": "البرج الخارجي 7 أقل من متوسط المحور بـ 8%، والبرجان 5 و6 أعلى منه (7.6-7.7). المتبقي (1-4) 6.93. || الاستنتاج العام (4 محاور موثوقة N6,H12,H6,H3 = 149.9 هـ): البرج الخارجي (23.6% من المساحة) أعطى 6.13 ط/هـ مقابل 7.80 للأبراج الداخلية (محسوبة) و6.88 متوسط المحاور — أي أقل من الداخل بـ 21%. السبب الأرجح ضعف انتظام الري في طرف المحور (ضغط/تصرف الفوهات الطرفية، الرشاش الطرفي) — يُنصح باختبار انتظام بالعلب (catch-can) وفحص ضغط نهاية المحور.", "addedBy": "ahmad", "addedByName": "أحمد", "addedAt": "2026-12-16T12:30:00.000Z", "towers": {"7": {"kg": 56950, "area_ha": 8.7, "yield_t_ha": 6.54}, "6": {"kg": 56140, "area_ha": 7.36, "yield_t_ha": 7.62}, "5": {"kg": 46350, "area_ha": 6.02, "yield_t_ha": 7.69}, "1-4 (الباقي)": {"kg": 74170, "area_ha": 10.71, "yield_t_ha": 6.93}}, "id": "arc_towers2025_N6", "updatedAt": "2026-12-16T12:30:00.000Z"}, {"season": "2024/2025", "pivot": "H12", "type": "irr", "refPivot": "متوسط المحور", "variety": "", "plantDate": "", "harvestDate": "2025-06-08", "area": "50", "yield": "5.76", "refYield": "7.24", "treatment": "تجربة إنتاجية الأبراج: حُصد إنتاج كل برج لوحده ووُزن بأحماله (الأبراج من 5 إلى الأخير)، وإنتاج الأبراج الداخلية غير الموزونة محسوب من إجمالي المحور. مساحة كل برج = حلقته مضروبة بمساحة المحور الرسمية. | برج 9: 51,000 كجم / 8.86 هـ = 5.76 ط/هـ؛ برج 8: 65,450 كجم / 9.64 هـ = 6.79 ط/هـ؛ برج 7: 61,180 كجم / 8.36 هـ = 7.32 ط/هـ؛ برج 6: 44,340 كجم / 7.07 هـ = 6.27 ط/هـ؛ برج 5: 51,340 كجم / 5.79 هـ = 8.87 ط/هـ؛ الأبراج 1-4 (محسوبة): 88,480 كجم / 10.29 هـ = 8.6 ط/هـ", "result": "أوضح تدرّج: البرج 9 أقل من المتوسط بـ 20% والبرج 5 (8.87) والأبراج 1-4 (8.60) أعلى من المتوسط. الانخفاض يبدأ من البرج 6 للخارج. || الاستنتاج العام (4 محاور موثوقة N6,H12,H6,H3 = 149.9 هـ): البرج الخارجي (23.6% من المساحة) أعطى 6.13 ط/هـ مقابل 7.80 للأبراج الداخلية (محسوبة) و6.88 متوسط المحاور — أي أقل من الداخل بـ 21%. السبب الأرجح ضعف انتظام الري في طرف المحور (ضغط/تصرف الفوهات الطرفية، الرشاش الطرفي) — يُنصح باختبار انتظام بالعلب (catch-can) وفحص ضغط نهاية المحور.", "addedBy": "ahmad", "addedByName": "أحمد", "addedAt": "2026-12-16T12:30:00.000Z", "towers": {"9": {"kg": 51000, "area_ha": 8.86, "yield_t_ha": 5.76}, "8": {"kg": 65450, "area_ha": 9.64, "yield_t_ha": 6.79}, "7": {"kg": 61180, "area_ha": 8.36, "yield_t_ha": 7.32}, "6": {"kg": 44340, "area_ha": 7.07, "yield_t_ha": 6.27}, "5": {"kg": 51340, "area_ha": 5.79, "yield_t_ha": 8.87}, "1-4 (الباقي)": {"kg": 88480, "area_ha": 10.29, "yield_t_ha": 8.6}}, "id": "arc_towers2025_H12", "updatedAt": "2026-12-16T12:30:00.000Z"}, {"season": "2024/2025", "pivot": "H6", "type": "irr", "refPivot": "متوسط المحور", "variety": "", "plantDate": "", "harvestDate": "2025-06-09", "area": "34.27", "yield": "5.1", "refYield": "6.01", "treatment": "تجربة إنتاجية الأبراج: حُصد إنتاج كل برج لوحده ووُزن بأحماله (الأبراج من 5 إلى الأخير)، وإنتاج الأبراج الداخلية غير الموزونة محسوب من إجمالي المحور. مساحة كل برج = حلقته مضروبة بمساحة المحور الرسمية. | برج 7: 46,330 كجم / 9.09 هـ = 5.1 ط/هـ؛ برج 6: 38,930 كجم / 7.69 هـ = 5.06 ط/هـ؛ برج 5: 26,940 كجم / 6.29 هـ = 4.28 ط/هـ؛ الأبراج 1-4 (محسوبة): 93,780 كجم / 11.19 هـ = 8.38 ط/هـ", "result": "الأبراج 5-7 كلها ~5 ط/هـ مقابل 8.4 للداخل. مساحة البرج 5 في الملف (4.04) خاطئة وضخّمت إنتاجيته إلى 6.67؛ الصحيح ~6.3 هـ. يحتمل أن البرج 5 ناقص أحمال. || الاستنتاج العام (4 محاور موثوقة N6,H12,H6,H3 = 149.9 هـ): البرج الخارجي (23.6% من المساحة) أعطى 6.13 ط/هـ مقابل 7.80 للأبراج الداخلية (محسوبة) و6.88 متوسط المحاور — أي أقل من الداخل بـ 21%. السبب الأرجح ضعف انتظام الري في طرف المحور (ضغط/تصرف الفوهات الطرفية، الرشاش الطرفي) — يُنصح باختبار انتظام بالعلب (catch-can) وفحص ضغط نهاية المحور.", "addedBy": "ahmad", "addedByName": "أحمد", "addedAt": "2026-12-16T12:30:00.000Z", "towers": {"7": {"kg": 46330, "area_ha": 9.09, "yield_t_ha": 5.1}, "6": {"kg": 38930, "area_ha": 7.69, "yield_t_ha": 5.06}, "5": {"kg": 26940, "area_ha": 6.29, "yield_t_ha": 4.28}, "1-4 (الباقي)": {"kg": 93780, "area_ha": 11.19, "yield_t_ha": 8.38}}, "id": "arc_towers2025_H6", "updatedAt": "2026-12-16T12:30:00.000Z"}, {"season": "2024/2025", "pivot": "H3", "type": "irr", "refPivot": "متوسط المحور", "variety": "", "plantDate": "", "harvestDate": "2025-06-09", "area": "32.8", "yield": "7.16", "refYield": "6.98", "treatment": "تجربة إنتاجية الأبراج: حُصد إنتاج كل برج لوحده ووُزن بأحماله (الأبراج من 5 إلى الأخير)، وإنتاج الأبراج الداخلية غير الموزونة محسوب من إجمالي المحور. مساحة كل برج = حلقته مضروبة بمساحة المحور الرسمية. | برج 7: 62,270 كجم / 8.7 هـ = 7.16 ط/هـ؛ برج 6: 57,470 كجم / 7.36 هـ = 7.8 ط/هـ؛ برج 5: 31,140 كجم / 6.02 هـ = 5.17 ط/هـ؛ الأبراج 1-4 (محسوبة): 78,140 كجم / 10.71 هـ = 7.3 ط/هـ", "result": "المحور الوحيد الذي لم ينخفض فيه البرج الخارجي (+3%). مساحة البرج 5 في الملف (4.83) خاطئة؛ الصحيح ~6.0 هـ فتنخفض إنتاجيته إلى 5.2 (يحتمل نقص أحمال). الملف يذكر 6 أبراج والبيانات 7. || الاستنتاج العام (4 محاور موثوقة N6,H12,H6,H3 = 149.9 هـ): البرج الخارجي (23.6% من المساحة) أعطى 6.13 ط/هـ مقابل 7.80 للأبراج الداخلية (محسوبة) و6.88 متوسط المحاور — أي أقل من الداخل بـ 21%. السبب الأرجح ضعف انتظام الري في طرف المحور (ضغط/تصرف الفوهات الطرفية، الرشاش الطرفي) — يُنصح باختبار انتظام بالعلب (catch-can) وفحص ضغط نهاية المحور.", "addedBy": "ahmad", "addedByName": "أحمد", "addedAt": "2026-12-16T12:30:00.000Z", "towers": {"7": {"kg": 62270, "area_ha": 8.7, "yield_t_ha": 7.16}, "6": {"kg": 57470, "area_ha": 7.36, "yield_t_ha": 7.8}, "5": {"kg": 31140, "area_ha": 6.02, "yield_t_ha": 5.17}, "1-4 (الباقي)": {"kg": 78140, "area_ha": 10.71, "yield_t_ha": 7.3}}, "id": "arc_towers2025_H3", "updatedAt": "2026-12-16T12:30:00.000Z"}, {"season": "2024/2025", "pivot": "M10", "type": "other", "refPivot": "متوسط المحور", "variety": "", "plantDate": "", "harvestDate": "2025-05-31", "area": "29.5", "yield": "10.29", "refYield": "7.26", "treatment": "تجربة إنتاجية الأبراج: حُصد إنتاج كل برج لوحده ووُزن بأحماله (الأبراج من 5 إلى الأخير)، وإنتاج الأبراج الداخلية غير الموزونة محسوب من إجمالي المحور. مساحة كل برج = حلقته مضروبة بمساحة المحور الرسمية. | برج 7+الوصلة: 94,430 كجم / 9.17 هـ = 10.29 ط/هـ؛ الأبراج 1-6 (محسوبة): 119,700 كجم / 20.33 هـ = 5.89 ط/هـ", "result": "⚠️ غير موثوق: البرج الخارجي 10.3 ط/هـ والداخل 5.9 — فرق غير منطقي، والأرجح أن أحمال الأبراج الداخلية دخلت مع البرج 7. يستبعد من الاستنتاج.", "addedBy": "ahmad", "addedByName": "أحمد", "addedAt": "2026-12-16T12:30:00.000Z", "towers": {"7+الوصلة": {"kg": 94430, "area_ha": 9.17, "yield_t_ha": 10.29}, "1-6 (الباقي)": {"kg": 119700, "area_ha": 20.33, "yield_t_ha": 5.89}}, "id": "arc_towers2025_M10", "updatedAt": "2026-12-16T12:30:00.000Z"}];
+function _arcId() { return 'arc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8); }
+function _arcTs(e) { return new Date(e.updatedAt || e.addedAt || 0).getTime() || 0; }
+function _arcEnsureIds() { TRIAL_ARCHIVE.forEach(e => { if (!e.id) e.id = _arcId(); if (!e.updatedAt) e.updatedAt = e.addedAt || new Date().toISOString(); }); }
+function loadArchive() {
+    try { TRIAL_ARCHIVE = JSON.parse(localStorage.getItem(ARCHIVE_KEY)||'[]'); } catch(e){ TRIAL_ARCHIVE = []; }
+    try { ARCHIVE_DELETED = JSON.parse(localStorage.getItem(ARCHIVE_DEL_KEY)||'[]'); } catch(e){ ARCHIVE_DELETED = []; }
+    try { ARCHIVE_UPDATED = localStorage.getItem(ARCHIVE_TS_KEY) || ''; } catch(e){ ARCHIVE_UPDATED = ''; }
+    if (!Array.isArray(TRIAL_ARCHIVE)) TRIAL_ARCHIVE = [];
+    const hadNoIds = TRIAL_ARCHIVE.some(e => !e.id);
+    _arcEnsureIds();
+    const have = new Set(TRIAL_ARCHIVE.map(e => e.id)), del = new Set(ARCHIVE_DELETED);
+    let seeded = 0;
+    ARCHIVE_SEED.forEach(e => { if (!have.has(e.id) && !del.has(e.id)) { TRIAL_ARCHIVE.push(JSON.parse(JSON.stringify(e))); seeded++; } });
+    if (seeded || hadNoIds) _arcPersist(true);
+}
+function _arcPersist(stamp) {
+    if (stamp) ARCHIVE_UPDATED = new Date().toISOString();
+    try {
+        localStorage.setItem(ARCHIVE_KEY, JSON.stringify(TRIAL_ARCHIVE));
+        localStorage.setItem(ARCHIVE_DEL_KEY, JSON.stringify(ARCHIVE_DELETED));
+        localStorage.setItem(ARCHIVE_TS_KEY, ARCHIVE_UPDATED);
+    } catch(e){}
+}
+function saveArchive() {
+    _arcEnsureIds();
+    _arcPersist(true);
+    try { syncSchedulePush('archive'); } catch(e){}
+}
+function archiveSyncRecord() {
+    return { updated: ARCHIVE_UPDATED || '1970-01-01T00:00:00.000Z', entries: TRIAL_ARCHIVE, deleted: ARCHIVE_DELETED, isArchive: true };
+}
+// Union merge: entries by id (newest updatedAt wins), deletions are kept as tombstones
+function archiveMergeRemote(rec) {
+    if (!rec || !Array.isArray(rec.entries)) return false;
+    const before = JSON.stringify([TRIAL_ARCHIVE, ARCHIVE_DELETED]);
+    const del = new Set([...(ARCHIVE_DELETED||[]), ...(rec.deleted||[])]);
+    const byId = {};
+    TRIAL_ARCHIVE.forEach(e => { byId[e.id] = e; });
+    let localHasMore = TRIAL_ARCHIVE.some(e => !rec.entries.find(r => r.id === e.id)) || ARCHIVE_DELETED.some(d => !(rec.deleted||[]).includes(d));
+    rec.entries.forEach(r => { if (!r || !r.id) return; const l = byId[r.id]; if (!l || _arcTs(r) > _arcTs(l)) byId[r.id] = r; else if (_arcTs(l) > _arcTs(r)) localHasMore = true; });
+    TRIAL_ARCHIVE = Object.values(byId).filter(e => !del.has(e.id));
+    ARCHIVE_DELETED = [...del];
+    const changed = before !== JSON.stringify([TRIAL_ARCHIVE, ARCHIVE_DELETED]);
+    if (changed) {
+        const rTs = rec.updated || '';
+        ARCHIVE_UPDATED = (rTs > (ARCHIVE_UPDATED||'')) ? rTs : ARCHIVE_UPDATED;
+        _arcPersist(false);
+        try { const p = document.getElementById('archivePanel'); if (p && p.offsetParent) renderArchive(); } catch(e){}
+    }
+    if (localHasMore) { ARCHIVE_UPDATED = new Date().toISOString(); _arcPersist(false); try { syncSchedulePush('archive-merge'); } catch(e){} }
+    return changed;
+}
 
 function renderArchive() {
     const container = document.getElementById('archivePanel');
@@ -5507,8 +5566,8 @@ function renderArchive() {
 
     <div class="archive-actions">
         <button onclick="toggleArchiveForm()" data-ar="إضافة تجربة سابقة" data-en="Add past trial">إضافة تجربة سابقة</button>
-        <button class="import" onclick="document.getElementById('archiveExcelInput').click()" data-ar="📥 استيراد من Excel" data-en="📥 Import from Excel">📥 استيراد من Excel</button>
-        <input type="file" id="archiveExcelInput" accept=".xlsx,.xls,.csv" onchange="importArchiveFile(event)" style="position:absolute;left:-9999px;">
+        <button class="import" onclick="document.getElementById('archiveExcelInput').click()" data-ar="📥 استيراد (Excel / CSV / JSON)" data-en="📥 Import (Excel / CSV / JSON)">📥 استيراد (Excel / CSV / JSON)</button>
+        <input type="file" id="archiveExcelInput" accept=".xlsx,.xls,.csv,.json" onchange="importArchiveFile(event)" style="position:absolute;left:-9999px;">
         ${TRIAL_ARCHIVE.length > 0 ? `<button onclick="exportArchive()" style="background:#2874A6;" data-ar="📊 تصدير CSV" data-en="📊 Export CSV">📊 تصدير CSV</button>` : ''}
         ${isAdmin() && TRIAL_ARCHIVE.length > 0 ? `<button onclick="clearArchive()" style="background:#C0392B;" data-ar="🗑️ مسح الأرشيف" data-en="🗑️ Clear archive">🗑️ مسح الأرشيف</button>` : ''}
     </div>
@@ -5614,6 +5673,7 @@ function addArchiveEntry() {
         addedByName: sign().byName,
         addedAt: new Date().toISOString()
     };
+    entry.id = _arcId(); entry.updatedAt = entry.addedAt;
     TRIAL_ARCHIVE.push(entry);
     saveArchive();
     auditLog('add', pivot, `أرشيف تجربة ${season}`);
@@ -5629,6 +5689,7 @@ function deleteArchiveEntry(idx) {
     if (!isAdmin()) { toast('المسؤول فقط', 'warn'); return; }
     if (!confirm('حذف هذه التجربة من الأرشيف؟')) return;
     const e = TRIAL_ARCHIVE[idx];
+    if (e && e.id && !ARCHIVE_DELETED.includes(e.id)) ARCHIVE_DELETED.push(e.id);
     TRIAL_ARCHIVE.splice(idx, 1);
     saveArchive();
     auditLog('delete', e?.pivot||'', `أرشيف ${e?.season||''}`);
@@ -5638,6 +5699,7 @@ function deleteArchiveEntry(idx) {
 function clearArchive() {
     if (!confirm('⚠️ مسح كامل الأرشيف؟ لا يمكن التراجع!')) return;
     if (!confirm('متأكد؟ ' + TRIAL_ARCHIVE.length + ' تجربة ستحذف نهائياً')) return;
+    TRIAL_ARCHIVE.forEach(e => { if (e.id && !ARCHIVE_DELETED.includes(e.id)) ARCHIVE_DELETED.push(e.id); });
     TRIAL_ARCHIVE = [];
     saveArchive();
     auditLog('delete', '', 'مسح كامل الأرشيف');
@@ -5660,63 +5722,87 @@ function exportArchive() {
     a.click();
 }
 
+function _archiveRowToEntry(row) {
+    const typeMap = {'تسميد':'fert','ري':'irr','صنف':'variety','مبيد':'pest','أخرى':'other','fertilization':'fert','irrigation':'irr','variety':'variety','pesticide':'pest','other':'other','fert':'fert','irr':'irr','pest':'pest'};
+    const g = (...ks) => { for (const k of ks) { const v = row[k]; if (v !== undefined && v !== null && String(v).trim() !== '') return v; } return ''; };
+    const d = v => (v instanceof Date) ? v.toISOString().slice(0,10) : String(v||'').trim();
+    const now = new Date().toISOString();
+    const entry = {
+        season: String(g('الموسم','season')).trim(),
+        pivot: String(g('المحور','pivot')).trim(),
+        type: typeMap[String(g('النوع','type')).toLowerCase().trim()] || 'other',
+        variety: String(g('الصنف','variety')),
+        refPivot: String(g('المحور المرجعي','المرجع','refPivot')),
+        plantDate: d(g('تاريخ الزراعة','plantDate')),
+        harvestDate: d(g('تاريخ الحصاد','harvestDate')),
+        area: String(g('المساحة','area')),
+        yield: String(g('إنتاجية التجربة','إنتاج التجربة','yield')),
+        refYield: String(g('إنتاجية المرجع','إنتاج المرجع','refYield')),
+        treatment: String(g('المعاملة','treatment')),
+        result: String(g('النتيجة','result')),
+        addedBy: row.addedBy || sign().by, addedByName: row.addedByName || sign().byName,
+        addedAt: row.addedAt || now
+    };
+    entry.id = row.id || _arcId();
+    entry.updatedAt = row.updatedAt || now;
+    if (row.towers && typeof row.towers === 'object') entry.towers = row.towers;
+    return (entry.season && entry.pivot) ? entry : null;
+}
+function _archiveAddEntries(entries) {
+    let added = 0, updated = 0;
+    const del = new Set(ARCHIVE_DELETED);
+    entries.forEach(en => {
+        if (!en) return;
+        if (del.has(en.id)) { ARCHIVE_DELETED = ARCHIVE_DELETED.filter(x => x !== en.id); }
+        const i = TRIAL_ARCHIVE.findIndex(x => x.id === en.id);
+        if (i >= 0) { TRIAL_ARCHIVE[i] = en; updated++; } else { TRIAL_ARCHIVE.push(en); added++; }
+    });
+    saveArchive();
+    auditLog('add', '', `استيراد ${added} تجربة للأرشيف` + (updated ? ` وتحديث ${updated}` : ''));
+    toast(`تم استيراد ${added} تجربة` + (updated ? ` وتحديث ${updated}` : ''), added+updated ? 'success' : 'warn');
+    renderArchive();
+}
 function importArchiveFile(e) {
     const file = e.target.files[0];
     if (!file) return;
+    e.target.value = '';
+    const name = (file.name || '').toLowerCase();
+    if (name.endsWith('.json')) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            try {
+                let data = JSON.parse(String(ev.target.result).replace(/^﻿/, ''));
+                if (!Array.isArray(data)) data = data.entries || data.archive || data.trials || [data];
+                _archiveAddEntries(data.map(_archiveRowToEntry));
+            } catch(err) { toast('ملف JSON غير صالح', 'error'); }
+        };
+        reader.readAsText(file, 'UTF-8');
+        return;
+    }
+    if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            loadXlsxLib().then(X => {
+                const wb = X.read(new Uint8Array(ev.target.result), { type:'array', cellDates:true });
+                const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval:'' });
+                const clean = rows.map(r => { const o = {}; Object.keys(r).forEach(k => o[String(k).trim()] = r[k]); return o; });
+                _archiveAddEntries(clean.map(_archiveRowToEntry));
+            }).catch(() => toast('تعذر تحميل قارئ Excel — تأكد من الإنترنت أو استخدم CSV', 'error'));
+        };
+        reader.readAsArrayBuffer(file);
+        return;
+    }
     const reader = new FileReader();
     reader.onload = ev => {
         try {
-            const text = ev.target.result;
-            // Simple CSV parser - handles basic cases
-            const lines = text.replace(/^﻿/,'').split(/\r?\n/).filter(l => l.trim());
-            if (lines.length < 2) { toast('الملف فارغ أو تالف', 'error'); return; }
-            const parseRow = (line) => {
-                const result = [];
-                let cur = '', inQ = false;
-                for (let i=0; i<line.length; i++) {
-                    const ch = line[i];
-                    if (ch === '"') { if (inQ && line[i+1]==='"') { cur+='"'; i++; } else inQ=!inQ; }
-                    else if (ch === ',' && !inQ) { result.push(cur); cur=''; }
-                    else cur += ch;
-                }
-                result.push(cur);
-                return result;
-            };
-            const headers = parseRow(lines[0]).map(h => h.trim());
-            const typeMap = {'تسميد':'fert','ري':'irr','صنف':'variety','مبيد':'pest','أخرى':'other','fertilization':'fert','irrigation':'irr','variety':'variety','pesticide':'pest','other':'other'};
-            let added = 0;
-            for (let i=1; i<lines.length; i++) {
-                const cells = parseRow(lines[i]);
-                const row = {};
-                headers.forEach((h,j) => row[h] = cells[j] || '');
-                const entry = {
-                    season: row['الموسم']||row['season']||'',
-                    pivot: row['المحور']||row['pivot']||'',
-                    type: typeMap[(row['النوع']||row['type']||'').toLowerCase().trim()] || 'other',
-                    variety: row['الصنف']||row['variety']||'',
-                    refPivot: row['المحور المرجعي']||row['المرجع']||row['refPivot']||'',
-                    plantDate: row['تاريخ الزراعة']||row['plantDate']||'',
-                    harvestDate: row['تاريخ الحصاد']||row['harvestDate']||'',
-                    area: row['المساحة']||row['area']||'',
-                    yield: row['إنتاجية التجربة']||row['إنتاج التجربة']||row['yield']||'',
-                    refYield: row['إنتاجية المرجع']||row['إنتاج المرجع']||row['refYield']||'',
-                    treatment: row['المعاملة']||row['treatment']||'',
-                    result: row['النتيجة']||row['result']||'',
-                    addedBy: sign().by, addedByName: sign().byName,
-                    addedAt: new Date().toISOString()
-                };
-                if (entry.season && entry.pivot) { TRIAL_ARCHIVE.push(entry); added++; }
-            }
-            saveArchive();
-            auditLog('add', '', `استيراد ${added} تجربة من ملف`);
-            toast(`تم استيراد ${added} تجربة`, 'success');
-            renderArchive();
-        } catch(err) {
-            toast('خطأ في قراءة الملف', 'error');
-        }
+            const rows = _csvRows(String(ev.target.result));
+            if (rows.length < 2) { toast('الملف فارغ أو تالف', 'error'); return; }
+            const headers = rows[0].map(h => String(h).trim());
+            const objs = rows.slice(1).filter(r => r.some(c => String(c).trim())).map(r => { const o = {}; headers.forEach((h,j) => o[h] = r[j] || ''); return o; });
+            _archiveAddEntries(objs.map(_archiveRowToEntry));
+        } catch(err) { toast('خطأ في قراءة الملف', 'error'); }
     };
     reader.readAsText(file, 'UTF-8');
-    e.target.value = '';
 }
 
 // ═══ FARM MAP ═══
