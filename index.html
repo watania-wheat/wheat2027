@@ -784,6 +784,9 @@ input[type="date"]:not(.has-value)::-webkit-datetime-edit{color:#AAA;content:att
 .archive-form-grid input,.archive-form-grid select,.archive-form-grid textarea{padding:7px 10px;border:1px solid #CED4DA;border-radius:8px;font-family:inherit;font-size:0.85rem;background:white}
 .archive-form-grid textarea{resize:vertical;min-height:50px}
 .archive-table{width:100%;border-collapse:collapse;font-size:0.82rem}
+#archivePanel{max-width:100%;min-width:0;overflow:hidden}
+.archive-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+@media (max-width:700px){.archive-table{min-width:760px;font-size:0.78rem}.archive-table td,.archive-table th{white-space:nowrap}.archive-table td[style*="max-width"]{white-space:normal;min-width:170px}}
 .archive-table th{background:#6C3483;color:white;padding:8px 5px;font-size:0.75rem;font-weight:600}
 .archive-table td{padding:7px 5px;border-bottom:1px solid #E8DDF0;vertical-align:middle}
 .archive-table tr:hover td{background:#F9F5FD}
@@ -5705,7 +5708,7 @@ function renderArchive() {
     <div class="archive-actions">
         <button onclick="toggleArchiveForm()" data-ar="إضافة تجربة سابقة" data-en="Add past trial">إضافة تجربة سابقة</button>
         <button class="import" onclick="document.getElementById('archiveExcelInput').click()" data-ar="📥 استيراد (Excel / CSV / JSON)" data-en="📥 Import (Excel / CSV / JSON)">📥 استيراد (Excel / CSV / JSON)</button>
-        <input type="file" id="archiveExcelInput" accept=".xlsx,.xls,.csv,.json" onchange="importArchiveFile(event)" style="position:absolute;left:-9999px;">
+        <input type="file" id="archiveExcelInput" accept=".xlsx,.xls,.csv,.json" onchange="importArchiveFile(event)" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;">
         ${TRIAL_ARCHIVE.length > 0 ? `<button onclick="exportArchive()" style="background:#2874A6;" data-ar="📊 تصدير CSV" data-en="📊 Export CSV">📊 تصدير CSV</button>` : ''}
         ${isAdmin() && TRIAL_ARCHIVE.length > 0 ? `<button onclick="clearArchive()" style="background:#C0392B;" data-ar="🗑️ مسح الأرشيف" data-en="🗑️ Clear archive">🗑️ مسح الأرشيف</button>` : ''}
     </div>
@@ -5749,7 +5752,7 @@ function renderArchive() {
             <div style="font-size:0.85rem;">أضف تجاربك السابقة يدوياً أو استورد ملف Excel جاهز</div>
         </div>`;
     } else {
-        html += `<div style="overflow-x:auto;"><table class="archive-table">
+        html += `<div class="archive-wrap"><table class="archive-table">
             <thead><tr>
                 <th>الموسم</th><th>المحور</th><th>النوع</th><th>الصنف</th>
                 <th>المرجع</th><th>المعاملة</th>
