@@ -2050,6 +2050,36 @@ const IRRIGATION_MONTHS = [
 // Default sprinkler flow (m³/hour per hectare at 20.5 gal/min/ha)
 const DEFAULT_FLOW_M3H_PER_HA = 186 / 40;  // = 4.65 m³/h per ha
 
+// Ripening follows temperature: daily mean temperatures are added up from planting.
+// The target is set so that planting on 3 December reaches it on 10 May in a normal season.
+const HEAT_TARGET = 2476;                                            // °C-days, planting to last irrigation
+const TEMP_NORMAL = [10, 12.5, 17, 22.6, 27.9, 31.6, 33.5, 33.3, 30.6, 25, 16.9, 11.6];  // monthly means, Al-Jouf station
+let SEASON_TEMPS = {};
+function normalTemp(iso) {
+    const d = +iso.slice(8,10), m = +iso.slice(5,7) - 1, f = (d - 15) / 30.4, o = (m + (f < 0 ? 11 : 1)) % 12;
+    return TEMP_NORMAL[m] + (TEMP_NORMAL[o] - TEMP_NORMAL[m]) * Math.abs(f);
+}
+function getHeatEndDate(planting) {
+    let sum = 0, d = planting, n = 0;
+    while (sum < HEAT_TARGET && n++ < 260) { sum += Math.max(0, SEASON_TEMPS[d] ?? normalTemp(d)); d = addDays(d, 1); }
+    return addDays(d, -1);
+}
+async function loadSeasonTemps() {
+    const today = new Date().toISOString().slice(0,10), y = +today.slice(0,4) - (+today.slice(5,7) >= 9 ? 0 : 1);
+    const q = `latitude=${WEATHER_DEFAULT.lat}&longitude=${WEATHER_DEFAULT.lon}&daily=temperature_2m_mean&timezone=Asia%2FRiyadh`;
+    const urls = [`https://archive-api.open-meteo.com/v1/archive?${q}&start_date=${y}-11-20&end_date=${addDays(today,-6)}`,
+                  `https://api.open-meteo.com/v1/forecast?${q}&past_days=14&forecast_days=10`];
+    for (const u of urls) {
+        try {
+            const r = await fetch(u); if (!r.ok) continue;
+            const j = await r.json();
+            (j.daily?.time || []).forEach((d, i) => { const v = j.daily.temperature_2m_mean[i]; if (typeof v === 'number') SEASON_TEMPS[d] = v; });
+        } catch(e) {}
+    }
+    if (currentPivot && Object.keys(SEASON_TEMPS).length) { renderPostOpsTable(); renderIrrigation(); }
+}
+window.addEventListener('load', () => setTimeout(loadSeasonTemps, 1500));
+
 function getIrrigationPlan(t, area) {
     const planned = !(t && t.plantingDate);
     const now = new Date().toISOString().slice(0,10);
@@ -2065,10 +2095,15 @@ function getIrrigationPlan(t, area) {
         phases.push({month:phases.length+1, key, name_ar, name_en, from, to, start_day, end_day, irrigations, hours_cycle,
             water_m3_ha: Math.round(irrigations * hours_cycle * rate)});
     };
-    add('pre', 'التنبيت', 'Pre-sowing irrigation', addDays(p,-5), addDays(p,-1), 5, 20);
+    // Emergence takes 5-7 days on warm light soil and about 20 days on cold clay, so its length comes from the recorded date
+    const em = t && t.emergenceDate && t.plantingDate && t.emergenceDate > p ? t.emergenceDate : null;
+    const emEnd = em || addDays(p,9);
     add('sow', 'عند الزراعة', 'At planting', p, addDays(p,4), 5, 22);
-    add('spray', 'قبل الرش وبعده', 'Before and after spraying', addDays(p,5), addDays(p,6), 2, 16);
-    const begin = addDays(p,7), yearEnd = (y-1) + '-12-31';
+    const germDays = daysBetween(addDays(p,5), emEnd) + 1;
+    add('germ', em ? 'التنبيت (فعلي)' : 'التنبيت (مدة مبدئية)', em ? 'Emergence (recorded)' : 'Emergence (provisional)', addDays(p,5), emEnd, Math.min(5, germDays), 20);
+    const sprayFrom = addDays(emEnd > addDays(p,4) ? emEnd : addDays(p,4), 1);
+    add('spray', 'قبل الرش وبعده', 'Before and after spraying', sprayFrom, addDays(sprayFrom,1), 2, 16);
+    const begin = addDays(sprayFrom,2), yearEnd = (y-1) + '-12-31';
     if (begin <= yearEnd) add('dec', 'ديسمبر', 'December', begin, yearEnd, Math.min(5, Math.round((daysBetween(begin, yearEnd)+1)/4)), 16);
     IRRIGATION_MONTHS.forEach(m => {
         const ms = y + '-' + m.from, to = y + '-' + m.to;
@@ -2077,8 +2112,10 @@ function getIrrigationPlan(t, area) {
         const full = daysBetween(ms, to) + 1, left = daysBetween(from, to) + 1;
         add(m.key, m.name_ar, m.name_en, from, to, Math.round(m.irrigations * left / full), m.hours_cycle);
     });
+    const base = y + '-05-10', heatEnd = getHeatEndDate(p), end = heatEnd > base ? heatEnd : base;
+    if (end > base) add('ext', 'تمديد حسب الحرارة', 'Extension by temperature', addDays(base,1), end, daysBetween(base, end), 20);
     const sum = f => phases.reduce((x,m) => x + f(m), 0);
-    return { planned, planting:p, rate, ownFlow: rate === own, phases, end: y + '-05-10',
+    return { planned, planting:p, rate, ownFlow: rate === own, phases, end, heatEnd, base,
         irrigations: sum(m => m.irrigations), hours: sum(m => m.irrigations * m.hours_cycle), water_m3_ha: sum(m => m.water_m3_ha) };
 }
 
@@ -2390,6 +2427,10 @@ function openModal(pivot) {
             <input type="date" dir="ltr" id="plantingDateInput" value="${t.plantingDate || ''}">
             <button onclick="setPlantingDate()">${LANG==='ar'?'حفظ وتوليد الجدول':'Save & generate schedule'}</button>
             ${t.plantingDate ? `<span style="color:#1B4332;font-weight:700;">${L('age')}: ${daysBetween(t.plantingDate, new Date().toISOString().slice(0,10))} ${L('day')}</span>` : ''}
+            ${t.plantingDate ? `<label>${LANG==='ar'?'اكتمال الإنبات':'Emergence complete'}</label>
+            <input type="date" dir="ltr" id="emergenceDateInput" value="${t.emergenceDate || ''}" min="${t.plantingDate}">
+            <button onclick="setEmergenceDate()">${LANG==='ar'?'حفظ':'Save'}</button>
+            ${t.emergenceDate ? `<span style="color:#1B4332;font-weight:700;">${LANG==='ar'?'مدة الإنبات':'Emergence took'}: ${daysBetween(t.plantingDate, t.emergenceDate)} ${L('day')}</span>` : ''}` : ''}
             ${!t.plantingDate && t.prepDate ? `<span style="color:#1B4332;font-weight:600;font-size:0.85rem;">${LANG==='ar'?'المتوقع بعد اكتمال التجهيز':'Expected after prep'}: ${fmtDate(addDays(t.prepDate, PREP_SPAN))}</span>` : ''}
         </div>
         <div id="opsTableContainer"></div>
@@ -2618,6 +2659,24 @@ function setPlantingDate() {
     t.updated = new Date().toISOString();
     saveTracking();
     auditLog('edit', currentPivot, `تاريخ الزراعة: ${date}`);
+    openModal(currentPivot);
+}
+
+function setEmergenceDate() {
+    const date = document.getElementById('emergenceDateInput').value;
+    const t = getPivotData(currentPivot);
+    if (date) {
+        const n = daysBetween(t.plantingDate, date);
+        if (n < 3 || n > 45) { alert(LANG==='ar'?'تاريخ الإنبات لازم يكون بين 3 و45 يوم بعد الزراعة':'Emergence must be 3 to 45 days after planting'); return; }
+    }
+    const s = sign();
+    t.emergenceDate = date || null;
+    t.emergenceSetBy = s.by;
+    t.emergenceSetByName = s.byName;
+    t.emergenceSetAt = s.at;
+    t.updated = new Date().toISOString();
+    saveTracking();
+    auditLog('edit', currentPivot, `اكتمال الإنبات: ${date || 'حذف'}`);
     openModal(currentPivot);
 }
 
@@ -3104,6 +3163,7 @@ function renderIrrigation() {
             </tbody>
         </table></div>
         <div style="margin-top:8px;font-size:0.76rem;color:#1B4F72;background:white;padding:7px 10px;border-radius:8px;">
+            🌡️ ${LANG==='ar'?'آخر رية المتوقعة حسب الحرارة':'Last irrigation expected by temperature'}: <strong>${fmtDate(plan.heatEnd)}</strong>. ${LANG==='ar'?'الموعد يتقدم مع الدفء ويتأخر مع البرودة، والإيقاف النهائي بعد فحص نضج الحبوب في الحقل.':'It moves earlier when warm and later when cold. Stop only after checking grain maturity in the field.'}<br>
             💡 ${LANG==='ar'?`التصرف الافتراضي: <strong>${defaultFlowForPivot} م³/س</strong> لهذا المحور (${DEFAULT_FLOW_M3H_PER_HA.toFixed(2)} م³/س/هـ). الفعلي من خانة "تصرف البئر" فوق إن اختلف.`:`Default flow: <strong>${defaultFlowForPivot} m³/h</strong> for this pivot. Use "Well flow" field above if actual differs.`}
         </div>
     </div>`;
